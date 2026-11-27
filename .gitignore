@@ -1,0 +1,9 @@
+# Nur die Website selbst wird veröffentlicht.
+/*
+!/.gitignore
+!/.nojekyll
+!/index.html
+!/en/
+!/assets/
+/assets/raw/
+.DS_Store
