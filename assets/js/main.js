@@ -62,34 +62,62 @@ function stepCtrl(dt, kick) {
   C.acc += dt;
   while (C.acc >= 1 / 60) { C.acc -= 1 / 60; C.head = (C.head + 1) % 240; C.hist[C.head] = C.x; }
   if (Math.abs(C.x) < .012 && Math.abs(C.v) < .05) C.quiet += dt; else C.quiet = 0;
-  if (C.watch && C.quiet > 2.4) { C.v += Math.random() < .5 ? 3.4 : -3.4; C.quiet = 0; }
 }
 const sampleAt = u => C.hist[(C.head - Math.round(u * 239) + 480) % 240];
 
 /* ═══════════════ The marble's little brain: a fruit fly's ═══════════════
-   Bernd steers the way a fruit fly steers (tools/fly/fly_marble.py). In the fly's central complex a ring of eight
-   columns (E-PG) holds the heading as one bump of activity, a second ring (FC2) holds where the goal lies, and PFL3
-   neurons on each side read the heading shifted by 45° to their side together with the goal: the side that sees the
-   goal closer fires more, and the difference is the turn. Five feelers ahead stand for the fly's looming detectors:
-   what comes close on one side turns it to the other. The descending neurons smooth the turn, so that none starts or
-   stops at once.
-   And it learns. A small mushroom body spreads what it senses over 200 Kenyon cells, of which only the most active
-   tenth fire. When it touches something, dopamine strengthens what the cells that fired just before say towards turning
-   away from it. What it has learnt is kept in this browser, so it goes on learning from one visit to the next; unused,
-   it fades over a while of rolling. Nothing leaves the browser.
-   On the old network's examination (400 simulated beaches) it reaches the goal on 56 % and touches something on 9 %,
-   with 8 tuned numbers and a smoother turn; on the beaches where it touched every time, after one visit on 19 %. */
+   Bernd steers the way a fruit fly steers. In the fly's central complex a ring of eight columns (E-PG) holds the
+   heading as one bump of activity, a second ring (FC2) holds where the goal lies, and PFL3 neurons on each side read
+   the heading shifted by 45° to their side together with the goal: the side that sees the goal closer fires more, and
+   the difference is the turn. Five feelers ahead stand for the fly's looming detectors: what comes close on one side
+   turns it to the other. The descending neurons smooth the turn, so that none starts or stops at once.
+   A small mushroom body spreads what it senses (the feelers, where the goal lies and how far, and how it is turning
+   just now) over 200 Kenyon cells, of which only the most active tenth fire. What each of them says towards turning
+   it has from birth: those weights were worked out beforehand, on the ways this very page asks of it at six window
+   sizes and on made-up beaches (tools/fly/build.mjs; the page's own code is what is run there).
+   And it goes on learning. When it touches something, dopamine strengthens what the cells that fired just before say
+   towards turning away from it. That is kept in this browser, from one visit to the next; unused, it fades over a
+   while of rolling, back to what it was born with. Nothing leaves the browser. */
 const FLY = (() => {
-  const G = { cx: 1.2233, th: .6505, loom: .7188, pow: 2.1042, front: 3.6168, mb: .7362, lr: 1.0135 };
-  const WH = [-1, -.45, 0, .45, 1], REACH = 240, TAU = .16, NKC = 200, TOP = 20, KEY = 'bernd-fly-1';
+  const G = { cx: .6857, th: .8679, loom: .2407, pow: 2.7149, front: 4.3488, sharp: 6.1004, keep: 1.091, mb: .2, lr: 1.0135 };
+  const WH = [-1, -.45, 0, .45, 1], REACH = 240, TAU = .16, NKC = 200, TOP = 20, NS = 9, KEY = 'bernd-fly-2';
   const COL = Array.from({ length: 8 }, (_, i) => i * Math.PI / 4);
   // the Kenyon cells: each listens to three senses, with a sign and a threshold; always the same ones, so what was learnt fits
   let sd = 20240917; const rnd = () => { sd = (sd * 1664525 + 1013904223) >>> 0; return sd / 4294967296; };
   const pick = new Uint8Array(NKC * 3), sgn = new Float32Array(NKC * 3), thr = new Float32Array(NKC);
-  for (let k = 0; k < NKC; k++) { for (let j = 0; j < 3; j++) { pick[k * 3 + j] = Math.floor(rnd() * 7); sgn[k * 3 + j] = rnd() < .5 ? -1 : 1; } thr[k] = .2 + .6 * rnd(); }
+  for (let k = 0; k < NKC; k++) { for (let j = 0; j < 3; j++) { pick[k * 3 + j] = Math.floor(rnd() * NS); sgn[k * 3 + j] = rnd() < .5 ? -1 : 1; } thr[k] = .2 + .6 * rnd(); }
+  // born with: what each Kenyon cell says towards turning (to larger angles), in 64ths
+  const D0 = Float32Array.from(atob('ARX/AQ/rBPsGDQUC+wEF9QwEAQT9AAP8+AcMC/H/AAYC+Pb3Dfv6//zzCAYCHQoK+wvvC/oD//kH/vwB8uIAAf0I9vn0CxEMDv8JD/0ABf8C9wcECPP8BAr/Av4K+en4/wD5BAb87O4CBffz+gADDQj//P4CBgPw+vn7+BL87Q/+//gFBP4A8/ARBv7y9gLtCQbzDPoIAAT+/v8CBQUTA/4BFAP1A/gB9gH0/QD5/f77/xT68gIEDAD8CPT/A/gEAw4FCfv//fk='), c => (c.charCodeAt(0) << 24 >> 24) / 64);
+  // What its hand knows: ornaments, each a row of weights. One ring of an ornament is a sum of four wave shapes round the
+  // circle (round · pointed or fat · arches · in twos); the row says how much of each, and how the rings follow one another.
+  // Columns: the four weights | power of the pointed shape | depth and number of slow swells | twist from ring to ring (in
+  // half petals) | petals doubling outwards | inner rings smaller by | ring spacing (× depth) | fixed depth in px (0: sized
+  // to the room) | squareness | how wide a petal is for its depth (0: any number of petals in the range) | petals from, to |
+  // rings from, to | deepest, px (for a stone of radius 15; a larger one draws everything larger)
+  const HAND = [
+    [1, 0, 0, 0, 1, 0, 2, 1, 0, .22, .62, 0, 0, 2.2, 6, 30, 2, 3, 44],        // a wreath of petals, row behind row
+    [0, 1, 0, 0, .78, 0, 2, 1, 0, .25, .66, 0, 0, 2.2, 6, 26, 2, 3, 46],      // a lotus
+    [1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 0, .01, 0, 0, 2, 2, 2, 3, 1],              // the plain rings of a raked garden
+    [1, 0, 0, 0, 1, 0, 2, 1, 0, 0, 2.6, 0, 0, 3.6, 8, 48, 2, 3, 16],          // ripples
+    [0, 0, 1, 0, 1, 0, 2, 1, 0, 0, 1, 0, 0, 3.2, 8, 40, 2, 3, 30],            // scales, like the tiles of a roof
+    [.6, 0, 0, .4, 1, 0, 2, 1, 0, .2, .7, 0, 0, 3.2, 5, 20, 1, 2, 42],        // blossom: broad petals with a notch
+    [0, 1, 0, 0, 1.7, 0, 2, 1, 0, .45, 0, 0, 0, 2.6, 8, 30, 2, 2, 40],        // a sun: long rays, and short ones between
+    [0, 1, 0, 0, 4.5, 0, 2, 1, 0, .5, 0, 0, 0, 0, 8, 8, 2, 2, 50],            // a compass rose: eight long points, and eight short ones between
+    [1, 0, 0, 0, 1, 0, 2, 1, 0, 0, 0, 0, 0, 4.4, 6, 40, 2, 2, 30],            // a rope: two strands crossing
+    [1, 0, 0, 0, 1, 0, 2, .667, 0, 0, 0, 0, 0, 5.2, 6, 36, 3, 3, 32],         // a plait of three
+    [1, 0, 0, 0, 1, .8, 4, 1, 0, 0, 1.7, 0, 0, 3.4, 8, 44, 2, 3, 24],         // a shell: ripples that swell and ebb
+    [.5, .5, 0, 0, .8, 0, 2, 0, 1, 0, 1.12, 0, 0, 2.6, 3, 8, 2, 3, 42],       // a mandala: twice the petals with every ring
+    [0, 0, 1, 0, 1, 0, 2, 0, 0, 0, 1.2, 0, 0, 2.8, 8, 30, 1, 1, 36],          // an arcade of round arches
+    [1, 0, 0, 0, 1, 0, 2, .667, 0, 0, .5, 0, 0, 4.2, 6, 24, 3, 3, 30],        // three waves, each a third further round
+    [.35, .65, 0, 0, 1.5, 0, 2, 1, 0, .3, .8, 0, 0, 2.4, 6, 24, 2, 3, 44],    // buds, growing outwards
+    [1, 0, 0, 0, 1, 0, 2, 1, 0, 0, 1.6, 0, .55, 4, 8, 30, 1, 1, 20],          // a gear wheel
+    [0, 1, 0, 0, .8, 0, 2, 1, 0, 0, 2.4, 0, 0, 3.4, 8, 48, 1, 2, 16],         // a string of beads
+    [.7, 0, .3, 0, 1, .45, 5, 1, 0, 0, .7, 0, 0, 2.6, 10, 30, 2, 3, 42],      // petals that breathe: every few of them larger
+    [1, 0, 0, 0, 1, 0, 2, 0, 0, 0, 1.5, 0, 0, 3.6, 8, 36, 2, 3, 22],          // waves raked side by side
+  ];
   const wL = new Float32Array(NKC), wR = new Float32Array(NKC), elig = new Float32Array(NKC), act = new Float32Array(NKC), tmp = new Float32Array(NKC);
-  const sense = new Float32Array(7), mem = { lessons: 0, visits: 0, dirty: true, last: -1e9 };
-  try { const m = JSON.parse(localStorage.getItem(KEY) || 'null'); if (m && m.L && m.L.length === NKC) { wL.set(m.L); wR.set(m.R); mem.lessons = m.lessons || 0; mem.visits = m.visits || 0; } } catch {}
+  const sense = new Float32Array(NS), mem = { lessons: 0, visits: 0, dirty: true, last: -1e9, order: null, next: 0 };
+  try { const m = JSON.parse(localStorage.getItem(KEY) || 'null'); if (m && m.L && m.L.length === NKC) { wL.set(m.L); wR.set(m.R); mem.lessons = m.lessons || 0; mem.visits = m.visits || 0; if (Array.isArray(m.o) && m.o.length === HAND.length) { mem.order = m.o; mem.next = m.n || 0; } } } catch {}
   mem.visits++;
   let om = 0, lastStep = -1e9;
   // five feelers: how far ahead, as a share of their reach, is the nearest thing (boxes grown by the marble's own size)
@@ -98,6 +126,7 @@ const FLY = (() => {
       let dx = Math.cos(h + WH[k]), dy = Math.sin(h + WH[k]), best = REACH;
       if (Math.abs(dx) < 1e-6) dx = 1e-6; if (Math.abs(dy) < 1e-6) dy = 1e-6;
       for (const o of boxes) {
+        if (o.off) continue;
         const ax = (o.x - m - X) / dx, bx = (o.x + o.w + m - X) / dx, ay = (o.y - m - Y) / dy, by = (o.y + o.h + m - Y) / dy;
         const tn = Math.max(Math.min(ax, bx), Math.min(ay, by)), tf = Math.min(Math.max(ax, bx), Math.max(ay, by));
         if (tf >= Math.max(tn, 0)) best = Math.min(best, Math.max(tn, 0));
@@ -106,20 +135,21 @@ const FLY = (() => {
     }
   }
   const bump = (ang, i) => Math.max(Math.cos(ang - COL[i]), 0);
-  // how fast to turn (rad/s, towards larger angles) when heading h and the goal lies in direction gd
-  function step(h, gd, wh, dt) {
+  // how fast to turn (rad/s, towards larger angles) when heading h, with the point it is making for in direction gd, far px away
+  function step(h, gd, wh, dt, far) {
     const now = performance.now(); if (now - lastStep > 250) { om = 0; elig.fill(0); } lastStep = now;
     let right = 0, left = 0;                                       // PFL3, right and left
     for (let i = 0; i < 8; i++) { const g = bump(gd, i); right += Math.max(bump(h + Math.PI / 4, i) + g - G.th, 0); left += Math.max(bump(h - Math.PI / 4, i) + g - G.th, 0); }
     const near = k => Math.pow(1 - wh[k], G.pow);                 // looming
-    let cmd = G.cx * (right - left) - G.loom * (near(3) + near(4) - near(0) - near(1)) + G.front * near(2) * Math.sign(wh[4] - wh[0] + 1e-3);
-    const rel = gd - h; sense.set(wh); sense[5] = Math.sin(rel); sense[6] = Math.cos(rel);
+    // straight ahead: towards the more open side, and once it has begun to turn it stays with that side (no dithering)
+    let cmd = G.cx * (right - left) - G.loom * (near(3) + near(4) - near(0) - near(1)) + G.front * near(2) * Math.tanh(G.sharp * (wh[4] - wh[0]) + G.keep * om + .02);
+    const rel = gd - h; sense.set(wh); sense[5] = Math.sin(rel); sense[6] = Math.cos(rel); sense[7] = Math.min(far / REACH, 1); sense[8] = om / 3.2;
     for (let k = 0; k < NKC; k++) { let a = -thr[k]; for (let j = 0; j < 3; j++) a += sense[pick[k * 3 + j]] * sgn[k * 3 + j]; act[k] = a; }
     tmp.set(act); tmp.sort(); const cut = Math.max(tmp[NKC - TOP], 0);   // the APL neuron: only the most active tenth fire
     const ke = Math.exp(-dt / .6), fade = Math.exp(-dt / 600); let mb = 0;
     for (let k = 0; k < NKC; k++) {
       const on = act[k] >= cut && act[k] > 0 ? 1 : 0; elig[k] = elig[k] * ke + on;
-      if (on) mb += wR[k] - wL[k];
+      if (on) mb += D0[k] + wR[k] - wL[k];
       wL[k] *= fade; wR[k] *= fade;
     }
     cmd += G.mb * mb;
@@ -133,13 +163,31 @@ const FLY = (() => {
     for (let k = 0; k < NKC; k++) if (elig[k] > .01) { if (side > 0) wR[k] = Math.min(2, wR[k] + lr * elig[k]); else wL[k] = Math.min(2, wL[k] + lr * elig[k]); }
     mem.lessons++; mem.dirty = true;
   }
+  // A new ornament for a band of sand `band` px deep: the next of what its hand knows — in an order of its own, which it
+  // keeps from visit to visit, so that it does not repeat itself — with its weights a little different every time.
+  function ornament(band, br) {
+    if (!mem.order) { mem.order = HAND.map((_, i) => i); for (let i = mem.order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [mem.order[i], mem.order[j]] = [mem.order[j], mem.order[i]]; } }
+    let h = null;
+    for (let k = 0; k < HAND.length && !h; k++) { const q = HAND[mem.order[mem.next++ % HAND.length]]; if (band >= (q[11] ? 2.3 * br : 13 * br / 15 * (1 + (q[16] - 1) * q[10]) / .86)) h = q; }   // … that fits the room
+    return shape(h || HAND[0]);
+  }
+  function shape(h) {
+    mem.dirty = true; const kind = HAND.indexOf(h);
+    const jit = v => v * (.9 + .2 * Math.random()), W = [jit(h[0]), jit(h[1]), jit(h[2]), jit(h[3])], P = jit(h[4]);
+    // the range of the sum, so that a petal's deepest point is 1 and its shallowest 0
+    let lo = 1e9, hi = -1e9;
+    for (let i = 0; i < 96; i++) { const t = i * 6.2832 / 96, c = .5 - .5 * Math.cos(t), sh = Math.sin(.5 * t), f = W[0] * c + W[1] * Math.pow(c + .012, P) + W[2] * Math.sqrt(sh * sh + .2) + W[3] * (.5 - .5 * Math.cos(2 * t)); lo = Math.min(lo, f); hi = Math.max(hi, f); }
+    const rg = Math.max(hi - lo, 1e-3), g = 1 + 1.4 * h[12];                    // square waves: steeper, and cut off flat
+    return { W, V: [P, h[5], h[5] ? h[6] + Math.floor(Math.random() * 2) : 2, h[7]], dbl: h[8], G: h[9], dk: h[10], flat: h[11], sq: h[12], asp: h[13] * (.9 + .28 * Math.random()), nLo: h[14], nHi: h[15],
+      L: h[16] + Math.floor(Math.random() * (h[17] - h[16] + 1)), Amax: h[18], off: lo + rg * (.5 - .5 / g), scl: g / rg, kind };
+  }
   function save() {
     if (!mem.dirty) return; mem.dirty = false;
-    try { localStorage.setItem(KEY, JSON.stringify({ L: Array.from(wL, v => Math.round(v * 1000) / 1000), R: Array.from(wR, v => Math.round(v * 1000) / 1000), lessons: mem.lessons, visits: mem.visits })); } catch {}
+    try { localStorage.setItem(KEY, JSON.stringify({ L: Array.from(wL, v => Math.round(v * 1000) / 1000), R: Array.from(wR, v => Math.round(v * 1000) / 1000), lessons: mem.lessons, visits: mem.visits, o: mem.order, n: mem.next })); } catch {}
   }
   addEventListener('pagehide', save);
   setInterval(() => { mem.dirty = mem.dirty || mem.lessons > 0; save(); }, 20000);
-  return { feel, step, punish, save, reset: () => { om = 0; elig.fill(0); }, whiskers: new Float32Array(5), get lessons() { return mem.lessons; }, get visits() { return mem.visits; } };
+  return { feel, step, punish, save, ornament, shape, hand: HAND, reset: () => { om = 0; elig.fill(0); }, whiskers: new Float32Array(5), get lessons() { return mem.lessons; }, get visits() { return mem.visits; } };
 })();
 
 /* ═══════════════ Swash ═══════════════
@@ -450,7 +498,10 @@ uniform vec4 uSeg[24]; uniform float uSegW[24]; uniform float uSegAge[24];   // 
 uniform sampler2D uTxt; uniform float uFresh;
 uniform sampler2D uRing;   // 16 rows. 1–6: how much of each circle exists, by angle; 7: the snail, along its length; 8–15: ellipses
 uniform vec4 uPat[2];      // an ornament at a circle: centre x, y (screen css px), the circle's radius, half-width of the track
-uniform vec4 uPatA[2];     // which kind, how many petals, how deep they are, where the first one points
+uniform vec4 uPatA[2];     // how square its waves are, how many petals, how deep they are, where the first one points
+uniform vec4 uPatW[2];     // its weights: how much of each wave shape (round, pointed or fat, arches, in twos)
+uniform vec4 uPatV[2];     // power of the pointed shape, depth and number of the slow swells, twist from ring to ring (in half petals)
+uniform vec4 uPatU[2];     // petals doubling from ring to ring, inner rings smaller by, offset and scale that bring the sum to 0..1
 uniform vec4 uPatB[2];     // radius of the first ring, distance to the next, how many rings, how far it is drawn (rad)
 uniform float uPatC[2];    // the angle at which the stone left its circle
 uniform vec4 uEll[3];      // an ellipse the stone drew round a heading instead of rolling through it: centre (screen css px), half-axes
@@ -478,22 +529,17 @@ float cut(float dist, float w, vec2 Pd){
   float lump = vnoise(Pd*.055), fine = vnoise(Pd*.31), ww = w*(.9 + .22*lump + .1*(fine - .5));
   return -min(.66*w, 6.)*(.95 + .3*lump)*exp(-pow(dist/(.86*ww), 4.));
 }
-// An ornament is one line: it leaves the circle, goes round it once per ring — as a wreath of petals, a lotus, plain
-// rings as in a raked garden, or ripples — and ends back on the circle where it left. patR is the radius of ring k at compass angle a,
-// patS the radius of that whole line after s radians. Mirrors patR/patS in the JavaScript.
+// An ornament is a few closed rings round the circle, each exactly the same all the way round. What they look like is a
+// matter of a few weights (see FLY in the JavaScript): petals, a lotus, scales, a rope, the plain rings of a raked garden …
+// patR is the radius of ring k at compass angle a. Mirrors patR in the JavaScript. (The stone's way from the circle to a
+// ring and from ring to ring is not part of the ornament: there it leaves only a loose track, which goes as all of them do.)
 float circR(float R, float a){ return R*(1. + .016*sin(a*2. + 1.3) + .009*sin(a*3. + 4.1) + .012*sin(a + .6)); }
-float patR(float k, float a, vec4 A, vec4 B){
-  float x = a - A.w - k*3.14159265/A.y, f;
-  if(A.x < .5) f = .5 - .5*cos(A.y*x);
-  else if(A.x < 1.5) f = .5 + .5*sin(2.*x + k*1.7);
-  else if(A.x < 2.5) f = .5 + .5*sin(3.*A.y*x);
-  else f = pow(.5 - .5*cos(A.y*x), .55);
-  return B.x + k*B.y + A.z*f;
-}
-float patS(float s, float R, vec4 A, vec4 B, float a0){
-  float k = min(floor(s/6.2831853), B.z - 1.), u = s - 6.2831853*k, a = a0 + s;
-  float r = mix(k < .5 ? circR(R, a) : patR(k - 1., a, A, B), patR(k, a, A, B), smoothstep(0., .55, u));
-  return k > B.z - 1.5 ? mix(r, circR(R, a), smoothstep(5.7331853, 6.2831853, u)) : r;       // the last ring ends back on the circle
+float patR(float k, float a, vec4 A, vec4 B, vec4 W, vec4 V, vec4 U){
+  float n = A.y*(U.x > .5 ? exp2(k) : 1.), t = n*(a - A.w) - k*V.w*3.14159265, c = .5 - .5*cos(t), sh = sin(.5*t);
+  float f = W.x*c + W.y*pow(c + .012, V.x) + W.z*sqrt(sh*sh + .2) + W.w*(.5 - .5*cos(2.*t));
+  f = clamp((f - U.z)*U.w, 0., 1.); f = mix(f, f*f*(3. - 2.*f), A.x);
+  f *= 1. - V.y*(.5 + .5*cos(V.z*(a - A.w)));
+  return B.x + k*B.y + A.z*(1. - U.y*(B.z - 1. - k))*f;
 }
 // The headings as far as they have been scratched in, and the circle as far as the stone has drawn it.
 // x: level of the sand there (groove below, thrown-up rim above), y: how far the tip moved over this spot in this frame
@@ -544,11 +590,11 @@ vec2 written(vec2 P, vec2 Pd){
     vec2 dv = P - pt.xy; float dl = length(dv);
     float lo = min(pt.z, min(B.x, B.x + (B.z - 1.)*B.y)) - 30., hi = max(pt.z, max(B.x, B.x + (B.z - 1.)*B.y) + uPatA[i].z) + 30.;
     if(dl < lo || dl > hi) continue;
-    float u = mod(atan(dv.x, -dv.y) - uPatC[i], 6.2831853);
+    float a = atan(dv.x, -dv.y);
     for(int k = 0; k < 3; k++){
       float fk = float(k); if(fk > B.z - .5) break;
-      float sAt = u + 6.2831853*fk;
-      float r0 = patS(sAt, pt.z, uPatA[i], B, uPatC[i]), r1 = patS(sAt + .012, pt.z, uPatA[i], B, uPatC[i]);
+      float s0 = .55 + fk*6.8331853, sAt = s0 + mod(a - uPatC[i] - s0, 6.2831853);   // where on its way the stone draws this ring at this angle
+      float r0 = patR(fk, a, uPatA[i], B, uPatW[i], uPatV[i], uPatU[i]), r1 = patR(fk, a + .012, uPatA[i], B, uPatW[i], uPatV[i], uPatU[i]);
       float slope = (r1 - r0)/(.012*max(r0, 1.));
       vec2 fw = furrow(abs(dl - r0)/sqrt(1. + slope*slope), pt.w, Pd);
       res.x += (fw.x + fw.y)*smoothstep(B.w, B.w - .04, sAt);
@@ -1249,7 +1295,7 @@ void main(){
     gl.uniform1i(U.uRing, 2); gl.uniform4fv(U.uSite, u.sites);
     gl.uniform4fv(U.uSnail, u.snail); gl.uniform3f(U.uSnailT, SNAIL.TH, SNAIL.c, SNAIL.a0);
     gl.uniform4fv(U.uEll, u.ell); gl.uniform2fv(U.uEllT, u.ellT);
-    gl.uniform4fv(U.uPat, u.pat); gl.uniform4fv(U.uPatA, u.patA); gl.uniform4fv(U.uPatB, u.patB); gl.uniform1fv(U.uPatC, u.patC);
+    gl.uniform4fv(U.uPat, u.pat); gl.uniform4fv(U.uPatA, u.patA); gl.uniform4fv(U.uPatB, u.patB); gl.uniform1fv(U.uPatC, u.patC); gl.uniform4fv(U.uPatW, u.patW); gl.uniform4fv(U.uPatV, u.patV); gl.uniform4fv(U.uPatU, u.patU);
     gl.uniform4fv(U.uTxtRect, u.txtRect); gl.uniform4fv(U.uTxtUV, u.txtUV); gl.uniform4fv(U.uTxtA, u.txtTrk);
     gl.uniform4fv(U.uWave, wave); gl.uniform1f(U.uVw, S.vw);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1639,6 +1685,7 @@ function measure() {
       add(1, f.x - R * .5, f.y - R * .38, k * .8, .4, .74, 3); }
     // 4 Nachmessen: the stick the curve is scratched with lies beside it
     add(4, F[3].x + F[3].r * .42, F[3].y + F[3].r * .45, F[3].r * .2, -.76, .07, 0);   // along the circle, inside it: a stick that points out of a circle reads as a sign
+    const nFig = T.length;                                      // so far: what lies inside the four circles
     // beside the story of the boat a piece of driftwood, below the part about scepticism a hard disk, half in the sand
     el.objs.forEach(e => { const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + scrollY + r.height / 2, z = r.width, k = e.dataset.obj, n0 = T.length, kb = B(F[0]);
       if (k === 'shell') add(2, x, y, kb * 1.3, .5, 1, 0);
@@ -1654,6 +1701,9 @@ function measure() {
       o.x += p.x - p.x0; o.y += p.y - p.y0; o.rot += p.rot - p.rot0; o.sink = p.sink; });
     M.trains.forEach((tr, i) => { const p = oldTrains[i]; if (p) { tr.spin = p.spin || 0; tr.w = p.w || 0; } });
     M.things = T;
+    // What lies inside a circle the stone goes round: to find its way it takes the box round all of it, its feelers feel each piece.
+    M.heaps = F.map(f => ({ site: SITES.findIndex(st => Math.abs(st.x - f.x) < 2 && Math.abs(st.y - f.y) < 2), list: T.slice(0, nFig).filter(o => Math.hypot(o.x0 - f.x, o.y0 - f.y) < f.r), x: 0, y: 0, w: 0, h: 0, heap: true, off: false })).filter(hp => hp.list.length);
+    M.heaps.forEach(hp => { hp.list.forEach(o => (o.box = { x: 0, y: 0, w: 0, h: 0, off: false, site: hp.site, thing: true })); refit(hp); });
   }
   // where the town's shadow lies: on the empty sand beside the long plates of the Person part, coming in from the left edge
   { const a = el.phead.getBoundingClientRect(), b = el.ptext.getBoundingClientRect(), len = clamp(vw * .37, 280, 560), W = len * .82;
@@ -1683,7 +1733,38 @@ function measure() {
     M.tufts = G;
     G.forEach(g => M.obst.push({ x: g.x - g.size * .5, y: g.y - g.size * .5, w: g.size, h: g.size }));    // the stone goes round grass, too
   }
-  M.feel = M.obst.concat([{ x: M.gem.x - M.gem.r, y: M.gem.y - M.gem.r, w: 2 * M.gem.r, h: 2 * M.gem.r }]);
+  // Where fixed things stand so close together that it would have to squeeze through, it does not try: for finding the
+  // way they count as one block, and its feelers feel the gap as shut.
+  { const fixed = M.obst.filter(o => !M.freeObj.includes(o)).concat(M.heaps), tight = closeSet(M.stones.length, fixed, 2 * (SITES.reduce((m, st) => Math.max(m, clamp(st.r * .075, 9, 19)), 9) + 6) + 56);
+    M.plan = tight.hulls.concat(M.obst, tight.gaps, M.heaps);   // blocks first: where a block and one of its parts are met at once, the block counts
+    M.feel = M.obst.concat(tight.gaps, M.heaps.flatMap(hp => hp.list.map(o => o.box)), [{ x: M.gem.x - M.gem.r, y: M.gem.y - M.gem.r, w: 2 * M.gem.r, h: 2 * M.gem.r }]); }
+}
+// The box round a heap of things, and round each of them, wherever they have been pushed to.
+function refit(hp) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const o of hp.list) { const long = o.kind === 4, ex = long ? Math.abs(Math.cos(o.rot)) * o.size + 5 : o.size, ey = long ? Math.abs(Math.sin(o.rot)) * o.size + 5 : o.size, b = o.box;
+    b.x = o.x - ex; b.y = o.y - ey; b.w = 2 * ex; b.h = 2 * ey; b.off = hp.off;
+    x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+  hp.x = x0; hp.y = y0; hp.w = x1 - x0; hp.h = y1 - y0;
+}
+// Which fixed things stand closer together than `th`? The first `nSt` boxes are brass and brick; a gap counts when one of them is on one side of it.
+// Gives the gaps themselves and, for each cluster that is more or less one block, the box round all of it.
+function closeSet(nSt, boxes, th) {
+  const par = boxes.map((_, i) => i), find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }, gaps = [], area = o => o.w * o.h;
+  for (let i = 0; i < Math.min(nSt, boxes.length); i++) for (let j = 0; j < boxes.length; j++) {
+    if (j === i || (j < nSt && j < i)) continue;
+    const a = boxes[i], b = boxes[j];
+    const gx = Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w), gy = Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h);   // the gap across and down (negative: they overlap that way)
+    if (Math.hypot(Math.max(gx, 0), Math.max(gy, 0)) >= th) continue;
+    const g = { x: gx > 0 ? Math.min(a.x + a.w, b.x + b.w) : Math.max(a.x, b.x), y: gy > 0 ? Math.min(a.y + a.h, b.y + b.h) : Math.max(a.y, b.y), w: Math.abs(gx), h: Math.abs(gy), gap: true };
+    const open = (gx > 0 || gy > 0) && g.w >= 2 && g.h >= 2; if (open) gaps.push(g);
+    // side by side or one above the other, so that the box round both holds little else: then they are one block
+    const W = Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x), H = Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y), over = gx < 0 && gy < 0 ? gx * gy : 0;
+    if (j < nSt && W * H <= 1.3 * (area(a) + area(b) - over + (open ? area(g) : 0))) par[find(i)] = find(j);   // (brass and brick only: writing in the sand is no wall)
+  }
+  const hull = new Map();
+  boxes.forEach((o, i) => { const r = find(i), q = hull.get(r); if (!q) hull.set(r, { x0: o.x, y0: o.y, x1: o.x + o.w, y1: o.y + o.h, n: 1, a: area(o) }); else { q.x0 = Math.min(q.x0, o.x); q.y0 = Math.min(q.y0, o.y); q.x1 = Math.max(q.x1, o.x + o.w); q.y1 = Math.max(q.y1, o.y + o.h); q.n++; q.a += area(o); } });
+  return { gaps, hulls: [...hull.values()].filter(q => q.n > 1 && (q.x1 - q.x0) * (q.y1 - q.y0) <= 1.5 * q.a).map(q => ({ x: q.x0, y: q.y0, w: q.x1 - q.x0, h: q.y1 - q.y0, hull: true })) };
 }
 // A way round whatever lies between here and there: the corner of the first thing in the way that makes the shortest detour.
 function wayRound(x, y, tx, ty, m) {
@@ -1695,24 +1776,31 @@ function wayRound(x, y, tx, ty, m) {
     }
     return t0;
   };
-  let box = null, first = 2;
-  for (const o of M.obst) {
+  let box = null, first = 2, hit = null;
+  for (const o of M.plan) {
+    if (o.off) continue;                                            // what lies in the circle it is making for is not in its way
     const x0 = o.x - m, y0 = o.y - m, x1 = o.x + o.w + m, y1 = o.y + o.h + m;
     if (tx > x0 && tx < x1 && ty > y0 && ty < y1) continue;         // the goal itself lies on it
+    if (o.hull && x > x0 + 16 && x < x1 - 16 && y > y0 + 16 && y < y1 - 16) continue;   // well inside a cluster: then its members count one by one
     if (x > x0 && x < x1 && y > y0 && y < y1) {                     // it has got onto something: off it by the shortest way
+      if (o.gap) continue;                                          // … a gap it is already in is no reason to turn
       const d = [x - x0, x1 - x, y - y0, y1 - y], k = d.indexOf(Math.min(...d));
-      return k === 0 ? [x0 - 6, y] : k === 1 ? [x1 + 6, y] : k === 2 ? [x, y0 - 6] : [x, y1 + 6];
+      if (d[k] > 10) return k === 0 ? [x0 - 6, y] : k === 1 ? [x1 + 6, y] : k === 2 ? [x, y0 - 6] : [x, y1 + 6];
+      if (k === 0) x = x0 - .5; else if (k === 1) x = x1 + .5; else if (k === 2) y = y0 - .5; else y = y1 + .5;   // only just inside the air kept round it: the way is found as from its edge
     }
     const t0 = cuts(x, y, tx, ty, x0, y0, x1, y1);
-    if (t0 >= 0 && t0 < first) { first = t0; box = [x0, y0, x1, y1]; }
+    if (t0 >= 0 && t0 < first) { first = t0; box = [x0, y0, x1, y1]; hit = o; }
   }
   if (!box) return null;
-  const [x0, y0, x1, y1] = box; let best = null, len = 1e9;
+  const [x0, y0, x1, y1] = box; let best = null, len = 1e9, any = null, anyLen = 1e9;
   for (const [cx, cy] of [[x0 - 2, y0 - 2], [x1 + 2, y0 - 2], [x1 + 2, y1 + 2], [x0 - 2, y1 + 2]]) {
     const l = Math.hypot(cx - x, cy - y) + Math.hypot(tx - cx, ty - cy);
-    if (l < len && cuts(x, y, cx, cy, x0, y0, x1, y1) < 0) { len = l; best = [cx, cy]; }
+    if (cuts(x, y, cx, cy, x0, y0, x1, y1) >= 0) continue;
+    if (l < anyLen) { anyLen = l; any = [cx, cy]; }
+    // a corner that lies up against something else is no way round
+    if (l < len && !M.plan.some(q => q !== hit && !q.hull && !q.off && cx > q.x - m && cx < q.x + q.w + m && cy > q.y - m && cy < q.y + q.h + m)) { len = l; best = [cx, cy]; }
   }
-  return best;
+  return best || any;
 }
 /* ═══════════════ Things in the sand are bodies ═══════════════
    The stone, a finger or another thing can push them. They slide a little, turn, plough a shallow mark and settle back
@@ -1895,40 +1983,65 @@ function drawing(kind) {
   return roundOff(raw);
 }
 const IDLE = { on: false, phase: '', t: 0, path: null, wake: 0, last: -1, task: null };
+// What its ornaments are called (in the order of FLY's rows), and the few words it has for what it is doing. They show on
+// its tab, in place of its job title, for as long as it is at it.
+const ORN = T(['Blütenkranz', 'Lotus', 'geharkte Ringe', 'Kräuselwellen', 'Schuppen', 'Blüte', 'Sonne', 'Windrose', 'Tau', 'Zopf', 'Muschel', 'Mandala', 'Bögen', 'Wellenband', 'Knospen', 'Zahnrad', 'Perlen', 'Blätterkranz', 'geharkte Wellen'],
+  ['wreath', 'lotus', 'raked rings', 'ripples', 'scales', 'blossom', 'sun', 'compass rose', 'rope', 'plait', 'shell', 'mandala', 'arches', 'wave band', 'buds', 'gear wheel', 'beads', 'wreath of leaves', 'raked waves']);
+const TAB = { el: null, base: '', now: '', until: 0, lessons: -1 };
+const MOIN = /[?&]moin\b/.test(location.search);
+function tabSays(t) {
+  if (!TAB.el) { TAB.el = $('.bernd__tab span'); if (!TAB.el) return; TAB.base = TAB.now = TAB.el.textContent; TAB.el.parentElement.setAttribute('aria-label', TAB.base); }
+  if (TAB.lessons < 0) TAB.lessons = FLY.lessons;
+  if (FLY.lessons > TAB.lessons) { TAB.lessons = FLY.lessons; TAB.until = t + 2.2; }       // it touched something
+  const pt = SITES[bead.site].pat, say = bead.mode === 'drag' ? T('Bernd: huch', 'Bernd: whoa') : t < TAB.until ? T('Bernd: ups', 'Bernd: oops')
+    : bead.mode === 'pat' && pt && ORN[pt.kind] ? T('Bernd zeichnet: ', 'Bernd is drawing: ') + ORN[pt.kind]
+    : bead.mode === 'write' || bead.mode === 'gowrite' ? T('Bernd schreibt', 'Bernd is writing') : bead.mode === 'peek' ? T('Bernd guckt', 'Bernd is looking') : TAB.base;
+  if (say !== TAB.now) TAB.el.textContent = TAB.now = say;
+}
 
 // The ornament's line, as in the TRACKS shader (patR, patS).
 const patR = (p, k, a) => {
-  const x = a - p.ph - k * Math.PI / p.n;
-  const f = p.kind === 0 ? .5 - .5 * Math.cos(p.n * x) : p.kind === 1 ? .5 + .5 * Math.sin(2 * x + k * 1.7) : p.kind === 2 ? .5 + .5 * Math.sin(3 * p.n * x) : Math.pow(.5 - .5 * Math.cos(p.n * x), .55);
-  return p.R0 + k * p.D + p.A * f;
+  const n = p.n * (p.U[0] > .5 ? 2 ** k : 1), t = n * (a - p.ph) - k * p.V[3] * Math.PI, c = .5 - .5 * Math.cos(t), sh = Math.sin(.5 * t);
+  let f = clamp((p.W[0] * c + p.W[1] * Math.pow(c + .012, p.V[0]) + p.W[2] * Math.sqrt(sh * sh + .2) + p.W[3] * (.5 - .5 * Math.cos(2 * t)) - p.U[2]) * p.U[3]);
+  f = lerp(f, f * f * (3 - 2 * f), p.sq) * (1 - p.V[1] * (.5 + .5 * Math.cos(p.V[2] * (a - p.ph))));
+  return p.R0 + k * p.D + p.A * (1 - p.U[1] * (p.L - 1 - k)) * f;
 };
+// The stone's way: from the circle over to the first ring (HOP radians of way), once round it, over to the next, …, back.
+const HOP = .55, patEnd = p => p.L * (6.2831853 + HOP) + HOP, patHop = (p, s) => s >= p.L * (6.2831853 + HOP) || s % (6.2831853 + HOP) < HOP;
 const patS = (p, R, s) => {
-  const k = Math.min(Math.floor(s / 6.2831853), p.L - 1), u = s - 6.2831853 * k, a = p.a0 + s;
-  const r = lerp(k < .5 ? ringR(R, a, 1) : patR(p, k - 1, a), patR(p, k, a), smooth(clamp(u / .55)));
-  return k > p.L - 1.5 ? lerp(r, ringR(R, a, 1), smooth(clamp((u - 5.7331853) / .55))) : r;        // the last ring ends back on the circle
+  const per = 6.2831853 + HOP, k = Math.min(Math.floor(s / per), p.L), v = s - k * per, a = p.a0 + s;
+  if (k < p.L && v >= HOP) return patR(p, k, a);
+  return lerp(k < 1 ? ringR(R, a, 1) : patR(p, k - 1, a), k < p.L ? patR(p, k, a) : ringR(R, a, 1), smooth(clamp(v / HOP)));
 };
-// A new ornament for a circle: a wreath of petals, a lotus, the plain rings of a raked garden, or ripples — a different
-// one every time, sized to the room there is. Outside the circle where there is room, inside it where the circle is empty.
+// An ornament out of the weights `m`, sized for a circle of radius R with a band of sand `band` px deep beside it
+// (outside it, or inside), drawn by a stone of radius br.
+function ornamentFor(m, R, br, band, outer) {
+  // everything is sized against the stone, whose track is as wide as it is round: nothing finer than that track can show
+  let L = m.L, A, D; const k = br / 15;
+  if (m.flat) { A = m.flat; L = clamp(Math.floor((band + br) / (2.3 * br)), 1, L); D = L > 1 ? clamp(band / L, 2.3 * br, 3.2 * br) : 0; }
+  else { while (L > 1 && band / (1 + (L - 1) * m.dk) * .86 < 13 * k) L--; A = clamp(band / (1 + (L - 1) * m.dk) * .86, 13 * k, m.Amax * k); D = L > 1 ? m.dk * A : 0; }
+  const R0 = outer ? R + 28 : R - 34 - A, dbl = outer && L > 1 ? m.dbl : 0, top = dbl ? 2 ** (L - 1) : 1, Rn = outer ? R0 + (L - 1) * D : R0 - (L - 1) * D;
+  // how many petals: as many as make each as wide as the row asks for its depth, and none narrower than the stone can draw
+  let n = m.asp ? Math.round(6.2832 * (Rn + A * .5) / (m.asp * A) / top) : m.nLo + Math.floor(Math.random() * (m.nHi - m.nLo + 1));
+  n = clamp(n, m.nLo, Math.max(m.nLo, Math.min(m.nHi, Math.floor(6.2832 * Math.min(R0, Rn) / (3.3 * br) / top))));
+  // every ornament is the same all the way round and the same in the mirror: slow swells keep time with the petals, and
+  // rings are set off against each other by half a petal, or by a third where there are three
+  const sw = m.V[1] ? m.V[2] : 1; n = Math.max(sw, Math.round(n / sw) * sw);
+  const V = [m.V[0], m.V[1], m.V[2], m.V[3] > .6 && m.V[3] < .7 && L !== 3 ? 1 : m.V[3]];
+  return { kind: m.kind, sq: m.sq, n, A, ph: Math.random() * 6.2832, R0, D: outer ? D : -D, L, a0: 0, s: 0, done: false, w: br * .5, W: m.W, V, U: [dbl, outer ? m.G : 0, m.off, m.scl] };
+}
+// A new ornament for a circle, out of what its hand knows (FLY.ornament): a different one every time, sized to the room
+// there is. Outside the circle where there is room, inside it where the circle is empty.
 function newPattern(i) {
   const st = SITES[i], br = clamp(st.r * .075, 9, 19);
   if (i === 5 || i === 6 || !st.r) return null;
   let far = Math.min(st.x - 26, S.vw - 26 - st.x);
-  for (const o of M.feel) far = Math.min(far, Math.hypot(st.x - clamp(st.x, o.x, o.x + o.w), st.y - clamp(st.y, o.y, o.y + o.h)));
+  for (const o of M.feel) if (!o.thing || o.site !== i) far = Math.min(far, Math.hypot(st.x - clamp(st.x, o.x, o.x + o.w), st.y - clamp(st.y, o.y, o.y + o.h)));
   for (const e of M.ells) far = Math.min(far, Math.hypot(Math.max(Math.abs(st.x - e.cx) - e.a, 0), Math.max(Math.abs(st.y - e.cy) - e.b, 0)));
-  const out = far - br - 14 - st.r, inside = i === 0 ? st.r - 30 : 0, kind = [0, 0, 3, 3, 1, 2][Math.floor(Math.random() * 6)];
-  const n = kind === 2 ? 4 + Math.floor(Math.random() * 4) : kind === 3 ? 5 + Math.floor(Math.random() * 4) : [5, 6, 7, 8, 9, 10, 12][Math.floor(Math.random() * 7)], ph = Math.random() * 6.2832;   // a lotus with too many petals gets crowded
-  if (out >= 46) {
-    const L = kind === 1 ? clamp(Math.floor(out / 30), 1, 3) : out > 170 ? 3 : out > 96 ? 2 : 1;
-    const A = kind === 1 ? 3 : kind === 2 ? clamp(out * .16, 7, 15) : clamp((out - 26) / L * .72, 14, 64);
-    const D = L > 1 ? (kind === 1 ? clamp((out - 30) / L, 22, 34) : Math.min((out - 26 - A) / (L - 1), A + 30)) : 0;
-    return { kind, n, A, ph, R0: st.r + 28, D, L, a0: 0, s: 0, done: false, w: br * .5 };
-  }
-  if (inside >= 90) {
-    const A = kind === 1 ? 3 : kind === 2 ? 12 : clamp(inside * (.22 + .1 * Math.random()), 18, 60), D = -(kind === 1 ? 30 : A + 26);
-    const L = clamp(Math.floor((st.r - 34 - A - 30) / -D) + 1, 1, kind === 1 ? 3 : 2 + Math.floor(Math.random() * 2));
-    return { kind, n, A, ph, R0: st.r - 34 - A, D, L, a0: 0, s: 0, done: false, w: br * .5 };
-  }
-  return null;
+  const out = far - br - 14 - st.r, inside = i === 0 ? st.r - 30 : 0, outer = out >= 46;
+  if (!outer && inside < 90) return null;
+  const band = outer ? out - 26 : inside - 34;
+  return ornamentFor(FLY.ornament(band, br), st.r, br, band, outer);
 }
 const ellAt = (e, E) => { const k = 1 + .012 * Math.sin(E * 2 + 2.1 + e.row) + .008 * Math.sin(E * 3 + .7); return { x: e.cx + e.a * k * Math.sin(E), y: e.cy - e.b * k * Math.cos(E) }; };   // mirrors written()
 
@@ -1962,12 +2075,12 @@ const orb = { a: .12, roll: 0 };                          // where on its circle
 // Places in the document where a circle lies in the sand: 0 hero, 1–4 the four steps, 5 the contact button.
 // drawn[] is how much of each circle the stone has drawn so far, by angle.
 // 6 is the snail around the big amber: its r is the outer radius, `left` the part of it still to be drawn.
-M.stones = []; M.obst = []; M.feel = []; M.ells = []; M.things = []; M.tufts = [];
+M.stones = []; M.obst = []; M.plan = []; M.feel = []; M.heaps = []; M.ells = []; M.things = []; M.tufts = [];
 const SITES = Array.from({ length: 7 }, () => ({ x: 0, y: 0, r: 0, w: 8, drawn: new Float32Array(128) }));
 SITES[6].left = 1;
-const patBuf = new Float32Array(8), patABuf = new Float32Array(8), patBBuf = new Float32Array(8), patCBuf = new Float32Array(2);
+const patBuf = new Float32Array(8), patABuf = new Float32Array(8), patBBuf = new Float32Array(8), patCBuf = new Float32Array(2), patWBuf = new Float32Array(8), patVBuf = new Float32Array(8), patUBuf = new Float32Array(8);
 const siteBuf = new Float32Array(24), snailBuf = new Float32Array(4), stBuf = new Float32Array(48), stTBuf = new Float32Array(48), stUBuf = new Float32Array(48), obBuf = new Float32Array(96), obTBuf = new Float32Array(96), curveBuf = new Float32Array(32), curveBox = new Float32Array(4), gothBuf = new Float32Array(4), grBuf = new Float32Array(64), ellBuf = new Float32Array(12), ellTBuf = new Float32Array(6);
-const bead = { mode: 'ring', site: 0, init: false, skip: true, th: 0, out: false, v: 0, run: 0, ox: 0, oy: 0, snap: false, ell: null, ea: 0, lap: 0, need: 0, skipText: null, near: 1e9, stall: 0, aid: 0, since: 0, goPlay: false, idle: 0, peekT: 0, peekAt: -99, sink: 0, X: 0, Y: 0, h: 0, x: 0, y: 0, vx: 0, vy: 0, rest: 0, r: 14, px: 0, py: 0 };
+const bead = { mode: 'ring', site: 0, init: false, skip: true, th: 0, out: false, v: 0, run: 0, ox: 0, oy: 0, snap: false, ell: null, ea: 0, lap: 0, need: 0, skipText: null, near: 1e9, ax: 0, ay: 0, stall: 0, aid: 0, lv: 0, since: 0, goPlay: false, idle: 0, peekT: 0, peekAt: -99, sink: 0, X: 0, Y: 0, h: 0, x: 0, y: 0, vx: 0, vy: 0, rest: 0, r: 14, px: 0, py: 0 };
 
 let activeStep = -1, lastT = performance.now(), lastSy = scrollY, sandOn = true;
 
@@ -2015,7 +2128,18 @@ function frame(now) {
   for (let i = 0; i < 7; i++) { const dd = Math.abs(SITES[i].y - mid); if (dd < best) { best = dd; wantSite = i; } }
   const leave = wantSite !== bead.site && Math.abs(SITES[bead.site].y - mid) > best + vh * .12;
   bead.out = !RM && leave && bead.site === 6 && bead.mode === 'ring';      // it leaves the snail the way it came in: along its own groove
-  if (leave && !bead.out) { bead.site = wantSite; bead.since = 0; if (bead.mode === 'ring') { bead.mode = 'travel'; bead.h = bead.mh ?? bead.h; } }   // it leaves along its line, and turns from there
+  if (leave && !bead.out) {
+    // On its circle and in sight it does not break away just anywhere: it rolls on until its line points to where it is
+    // going, and leaves along it (at the latest after once round). Out of sight, or in the middle of an ornament, it goes at once.
+    let go = true; const sY = bead.Y - S.sy;
+    if (bead.mode === 'ring' && bead.site !== 6 && !RM && bead.mh !== undefined && sY > -bead.r - 10 && sY < vh + bead.r + 10) {
+      const n = SITES[wantSite], aB = Math.atan2(bead.X - n.x, -(bead.Y - n.y)), dC = Math.hypot(bead.X - n.x, bead.Y - n.y), aE = aB + Math.acos(clamp(Math.min(n.r / Math.max(dC, 1), dC / n.r)));
+      const gd = Math.atan2(n.y - n.r * Math.cos(aE) - bead.Y, n.x + n.r * Math.sin(aE) - bead.X);
+      bead.lv += dt;
+      go = Math.abs(((gd - bead.mh + Math.PI) % 6.2831853 + 6.2831853) % 6.2831853 - Math.PI) < .14 || bead.lv > 6.2831853 * SITES[bead.site].r / 165 + 1;
+    }
+    if (go) { bead.site = wantSite; bead.since = 0; bead.lv = 0; if (bead.mode === 'ring' || bead.mode === 'pat') { bead.mode = 'travel'; bead.h = bead.mh ?? bead.h; bead.near = 1e9; bead.stall = 0; bead.aid = 0; } }
+  } else bead.lv = 0;
   const site = SITES[bead.site];
   const brT = clamp(site.r * .075, 9, 19);
   bead.r = bead.init ? lerp(bead.r, brT, damp(3, dt)) : brT;
@@ -2066,10 +2190,11 @@ function frame(now) {
     const d = Math.hypot(S.mx - bead.x, S.my - bead.y);
     if (d > 170 && d < 620 && !M.obst.some(o => S.mx > o.x - 20 && S.mx < o.x + o.w + 20 && S.my + S.sy > o.y - 20 && S.my + S.sy < o.y + o.h + 20)) { bead.mode = 'peek'; bead.peekT = 9; bead.peekAt = t; bead.h = orb.a; }
   }
+  for (const hp of M.heaps) { hp.off = bead.mode === 'travel' && hp.site === bead.site; refit(hp); }
   // The network's part, wherever the stone is steered towards a point: senses in, a turn and a pace out.
   const steer = (gx, gy) => {
     const wh = FLY.whiskers; FLY.feel(bead.X, bead.Y, bead.h, br + 6, M.feel, wh);
-    bead.h += FLY.step(bead.h, Math.atan2(gy - bead.Y, gx - bead.X), wh, dt) * dt;   // it turns as the fly's circuit says; its pace is always the same
+    bead.h += FLY.step(bead.h, Math.atan2(gy - bead.Y, gx - bead.X), wh, dt, Math.hypot(gx - bead.X, gy - bead.Y)) * dt;   // it turns as the fly's circuit says; its pace is always the same
     const ds = pace(CRUISE); bead.X += Math.cos(bead.h) * ds; bead.Y += Math.sin(bead.h) * ds;
   };
   // Brass, brick, writing and grass are solid for it: should it ever get onto one, it is back at the edge at once.
@@ -2100,7 +2225,11 @@ function frame(now) {
     // to where the line is to begin
     const gx = IDLE.path.pts[0], gy = IDLE.path.pts[1], c = wayRound(bead.X, bead.Y, gx, gy, br + 12);
     steer(c ? c[0] : gx, c ? c[1] : gy); solid(gx, gy);
-    if (Math.hypot(gx - bead.X, gy - bead.Y) < 22 && IDLE.wake <= 0) { bead.mode = 'write'; bead.snap = true; }
+    // There, or as near as it gets: a point close beside its way it cannot turn onto, so once it starts to move away again
+    // it begins from where it is (and slides onto the line, as it does wherever it joins one).
+    if (bead.gfor !== IDLE.path) { bead.gfor = IDLE.path; bead.gmin = 1e9; }
+    const dG = Math.hypot(gx - bead.X, gy - bead.Y); bead.gmin = Math.min(bead.gmin, dG);
+    if ((dG < 22 || (bead.gmin < 70 && dG > bead.gmin + 5)) && IDLE.wake <= 0) { bead.mode = 'write'; bead.snap = true; }
   } else if (bead.mode === 'write') {
     // it writes: along the line, at its usual pace
     const W = IDLE.path; W.s = Math.min(W.len, W.s + pace(Math.min(CRUISE, Math.sqrt(460 * Math.max(W.len - W.s, 0)) + 6)));   // it slows down towards the end of the line
@@ -2118,7 +2247,7 @@ function frame(now) {
       pt.s += pace(CRUISE) / Math.hypot(r, dr);
       const a = pt.a0 + pt.s, rr = patS(pt, site.r, pt.s);
       settle(site.x + rr * Math.sin(a), site.y - rr * Math.cos(a));
-      if (pt.s >= 6.2831853 * pt.L) { pt.done = true; pt.s = 6.2831853 * pt.L; bead.mode = 'ring'; orb.a = a; bead.since = 0; bead.snap = true; }
+      if (pt.s >= patEnd(pt)) { pt.done = true; pt.s = patEnd(pt); bead.mode = 'ring'; orb.a = a; bead.since = 0; bead.snap = true; }
     }
   }
   else if (RM && (bead.mode === 'ring' || bead.mode === 'travel')) {
@@ -2152,7 +2281,13 @@ function frame(now) {
     for (let j = -3; j <= 0; j++) { const i = ((Math.floor(at) + j) % 128 + 128) % 128; site.drawn[i] = Math.min(1, site.drawn[i] + dt * 9); }
     bead.since += da / 6.2831853;
     if (site.pat === undefined) site.pat = newPattern(bead.site);
-    if (!RM && bead.since > 1.05 && site.pat && !site.pat.done && site.pat.s === 0 && site.drawn.every(v => v > .97) && !(bead.site === 0 && WAVE.on)) {
+    // Its first circle is whole: before anything else it says hello, in the sand. (In Lübeck that is "Moin"; whoever comes back gets two.)
+    // (Not switched on yet: it has not been watched on a real visit. Add ?moin to the address to see it.)
+    if (!bead.hello && MOIN && !RM && bead.site === 0 && bead.since > 1.02 && S.sy < 60 && !IDLE.on && !IDLE.task && !WAVE.on && site.drawn.every(v => v > .97)) {
+      bead.hello = true; const path = writing(T(FLY.visits > 1 ? 'MOIN MOIN' : 'MOIN', FLY.visits > 1 ? 'HELLO AGAIN' : 'HELLO'));
+      if (path) { IDLE.wake = .4; bead.h = orb.a; IDLE.path = path; IDLE.task = () => {}; bead.out = false; bead.ell = null; bead.mode = 'gowrite'; }
+    }
+    if (!RM && bead.mode === 'ring' && bead.since > 1.05 && site.pat && !site.pat.done && site.pat.s === 0 && site.drawn.every(v => v > .97) && !(bead.site === 0 && WAVE.on)) {
       site.pat.a0 = orb.a; bead.mode = 'pat';                 // the circle is whole: now the ornament, starting where it is
     }
   } else if (bead.mode === 'drag') {
@@ -2206,8 +2341,8 @@ function frame(now) {
     else if (dist > vh * 1.4 && (sY < -200 || sY > vh + 200)) {            // far away and out of sight: come in from the edge of the screen
       bead.Y = S.sy + (ey > bead.Y ? -160 : vh + 160); bead.skip = true; bead.skipText = null;
       bead.X = clamp(ex + (vnoise(t, 4.4) - .5) * 260, 40, vw - 40);  // … more or less above or below where it is going
-      for (let k = 0; k < 14 && M.obst.some(o => bead.X > o.x - 40 && bead.X < o.x + o.w + 40 && bead.Y > o.y - 60 && bead.Y < o.y + o.h + 60); k++)
-        bead.X = clamp(ex + (k % 2 ? 1 : -1) * (60 + 60 * (k >> 1)), 30, vw - 30);            // … and not on top of a lectern
+      for (let k = 0; k < 14 && (M.obst.some(o => bead.X > o.x - 40 && bead.X < o.x + o.w + 40 && bead.Y > o.y - 60 && bead.Y < o.y + o.h + 60) || M.ells.some(e => ((bead.X - e.cx) / (e.a + 40)) ** 2 + ((bead.Y - e.cy) / (e.b + 40)) ** 2 < 1)); k++)
+        bead.X = clamp(ex + (k % 2 ? 1 : -1) * (60 + 60 * (k >> 1)), 30, vw - 30);            // … and not on top of a lectern or a heading
       if (sq) { bead.X = ex + 60; bead.Y = Math.min(S.sy - 60, ey - 200); }   // … for the snail from above its outer end, so the way in runs on into it
       bead.h = Math.atan2(ey - bead.Y, ex - bead.X); bead.v = 220; bead.near = 1e9; bead.stall = 0; bead.aid = 0; FLY.reset();
     } else if (!pt && (dist < (sq ? 16 : 12) || (!sq && Math.abs(dC - ringR(site.r, aB, 1)) < 9))) { bead.mode = 'ring'; orb.a = aB; bead.th = SNAIL.TH; bead.run++; bead.snap = true; bead.skipText = null; bead.near = 1e9; bead.stall = 0; bead.aid = 0; }
@@ -2226,7 +2361,7 @@ function frame(now) {
       if (E) {
         const px = (bead.X - E.cx) / E.a, py = (bead.Y - E.cy) / E.b, k = Math.hypot(px, py), a0 = Math.atan2(px, -py);
         if (Math.abs(k - 1) < .05) { bead.mode = 'ell'; bead.ell = E; bead.ea = a0; bead.lap = 0; bead.need = E.done ? 0 : 6.2831853; bead.snap = true; bead.run++; }
-        const q = ellAt(E, a0 + Math.acos(clamp(Math.min(1 / Math.max(k, .01), k)))); gx = q.x; gy = q.y;
+        const q = ellAt(E, a0 + (k < 1 ? 0 : Math.acos(clamp(1 / k)))); gx = q.x; gy = q.y;   // from outside: to where a line from here touches it; should it ever be inside: straight out
       }
       // Which way round whatever stands between here and there is worked out plainly (the corner that makes the shortest detour).
       // How to get to that point — the turning, the pace, the keeping clear — is the little network's business.
@@ -2235,13 +2370,15 @@ function frame(now) {
           // close to the corner already: it looks past it to the next point, so it rounds the corner instead of circling it
           if (Math.hypot(gx - bead.X, gy - bead.Y) < 46) { const n = wayRound(gx, gy, ex, ey, br + 12), tx = n ? n[0] : ex, ty = n ? n[1] : ey; if (!wayRound(bead.X, bead.Y, tx, ty, br + 12)) { gx = tx; gy = ty; } } } }   // … but only when it can see it
       // Has it made no headway for a while all the same? Then it is simply led for a moment.
-      if (dist < bead.near - 40) { bead.near = dist; bead.stall = 0; } else bead.stall += dt;
-      if (bead.stall > 2.5) { bead.aid = 2.5; bead.stall = 0; bead.near = dist; FLY.punish(FLY.whiskers[0] < FLY.whiskers[4] ? 1 : -1); }   // stuck: that, too, is a lesson
+      // (Getting nowhere is not the same as not getting nearer: a way round leads away at first. So: is it still where it was a while ago?)
+      if (bead.near > 1e8 || Math.hypot(bead.X - bead.ax, bead.Y - bead.ay) > 120) { bead.ax = bead.X; bead.ay = bead.Y; bead.near = 0; bead.stall = 0; } else bead.stall += dt;
+      if (bead.stall > 2.5) { bead.aid = 2.5; bead.near = 1e9; FLY.punish(FLY.whiskers[0] < FLY.whiskers[4] ? 1 : -1); }   // stuck: that, too, is a lesson
       if (bead.mode === 'ell') { /* it has just joined the ellipse */ }
       else if (bead.aid > 0) {
         bead.aid -= dt;
         const dh = ((Math.atan2(gy - bead.Y, gx - bead.X) - bead.h + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-        bead.h += dh * damp(6, dt);
+        // led, it turns no faster than it ever does; and a point too close beside it to be turned onto it first rolls past
+        if (Math.hypot(gx - bead.X, gy - bead.Y) > 110 || Math.abs(dh) < 1.1) bead.h += clamp(dh * damp(6, dt), -3.2 * dt, 3.2 * dt);
         const ds = pace(CRUISE); bead.X += Math.cos(bead.h) * ds; bead.Y += Math.sin(bead.h) * ds;
       } else steer(gx, gy);
       solid(ex, ey);
@@ -2288,9 +2425,10 @@ function frame(now) {
     const mv = Math.hypot(bead.X - X0, bead.Y - Y0);
     if (bead.skip) bead.skip = false;
     else if (mv > .2 && mv < 120) {
-      // it leaves a track in sand, none on brass or brick
-      if (sand && sandOn && !M.stones.some(o => bead.X > o.x && bead.X < o.x + o.w && bead.Y > o.y && bead.Y < o.y + o.h)) sand.stroke(X0, Y0 - S.sy, bead.x, bead.y, bead.mode === 'write' ? 100 + (!IDLE.path || !IDLE.path.ink || IDLE.path.ink[IDLE.path.i] ? 4.8 : 1.4) : br * .5,
-          bead.mode !== 'ring' && bead.mode !== 'pat' && bead.mode !== 'ell' && bead.mode !== 'write', bead.mode === 'write' ? -1 : 0);   // writing: a light, clean line (100 + width), meant to stay
+      // it leaves a track in sand, none on brass or brick (on its way from ring to ring of an ornament a light one, which goes)
+      const hop = bead.mode === 'pat' && site.pat && patHop(site.pat, site.pat.s);
+      if (sand && sandOn && !M.stones.some(o => bead.X > o.x && bead.X < o.x + o.w && bead.Y > o.y && bead.Y < o.y + o.h)) sand.stroke(X0, Y0 - S.sy, bead.x, bead.y, bead.mode === 'write' ? 100 + (!IDLE.path || !IDLE.path.ink || IDLE.path.ink[IDLE.path.i] ? 4.8 : 1.4) : br * (hop ? .36 : .5),
+          hop || (bead.mode !== 'ring' && bead.mode !== 'pat' && bead.mode !== 'ell' && bead.mode !== 'write'), bead.mode === 'write' ? -1 : 0);   // writing: a light, clean line (100 + width), meant to stay
       if (spray && waterAt(bead.X, bead.Y, t) < 2 && bead.y > -30 && bead.y < vh + 30) {       // a little sand flies all the time it rolls, more the faster it goes
         const want = mv * (.09 + .03 * mv), n = Math.floor(want) + (Math.random() < want % 1 ? 1 : 0), ux = (bead.X - X0) / mv, uy = (bead.Y - Y0) / mv;
         if (n) spray.emit(bead.x - ux * br * .7, bead.y - uy * br * .7, -ux + (Math.random() - .5) * 1.6, -uy + (Math.random() - .5) * 1.6, Math.min(n, 5), clamp(.28 + mv / 16, .3, 1));
@@ -2332,6 +2470,7 @@ function frame(now) {
   lastSy = S.sy;
   el.brandDot.style.transform = `rotate(${(pp * 360).toFixed(1)}deg)`;
 
+  if (bead.init) tabSays(t);
   if (FINE && bead.mode !== 'drag') el.body.classList.toggle('is-grab', beadO > .6 && Math.hypot(S.mx - bead.x, S.my - bead.y) < br + 9);
 
   /* ── headings in the sand ── */
@@ -2396,10 +2535,10 @@ function frame(now) {
       const y = g.y - S.sy; if (y > vh + g.size * 2.6 || y < -g.size * 2.6 || nGr >= 16) continue;
       grBuf.set([g.x, y, g.size, g.seed], nGr * 4); nGr++;
     }
-    patBuf.fill(0); patABuf.fill(0); patBBuf.fill(0); patCBuf.fill(0); let nPa = 0;
+    patBuf.fill(0); patABuf.fill(0); patBBuf.fill(0); patCBuf.fill(0); patWBuf.fill(0); patVBuf.fill(0); patUBuf.fill(0); let nPa = 0;
     for (let k = 0; k < 5 && nPa < 2; k++) {
       const st = SITES[k], pt = st.pat, y = st.y - S.sy; if (!pt || pt.s <= 0 || y < -st.r - 320 || y > vh + st.r + 320) continue;
-      patBuf.set([st.x, y, st.r, pt.w], nPa * 4); patABuf.set([pt.kind, pt.n, pt.A, pt.ph], nPa * 4); patBBuf.set([pt.R0, pt.D, pt.L, pt.s], nPa * 4); patCBuf[nPa] = pt.a0; nPa++;
+      patBuf.set([st.x, y, st.r, pt.w], nPa * 4); patABuf.set([pt.sq, pt.n, pt.A, pt.ph], nPa * 4); patBBuf.set([pt.R0, pt.D, pt.L, pt.s], nPa * 4); patWBuf.set(pt.W, nPa * 4); patVBuf.set(pt.V, nPa * 4); patUBuf.set(pt.U, nPa * 4); patCBuf[nPa] = pt.a0; nPa++;
     }
     ellBuf.fill(0); ellTBuf.fill(0); let nEl = 0;
     for (const e of M.ells) {
@@ -2410,13 +2549,13 @@ function frame(now) {
     sand.render({
       t, scroll: S.sy, warm: pp, lift: IDLE.on ? 27 : 0, liftAll: IDLE.wake > 0 ? 27 : 0,
       gx: M.gem.x, gy: M.gem.y - S.sy, gr: Math.abs(M.gem.y - S.sy - vh / 2) < vh ? M.gem.r : 0,
-      sites: siteBuf, snail: snailBuf, st: stBuf, stT: stTBuf, stU: stUBuf, ell: ellBuf, ellT: ellTBuf, pat: patBuf, patA: patABuf, patB: patBBuf, patC: patCBuf, ob: obBuf, obT: obTBuf, nSt, nOb, curve: curveBuf, curveBox, goth: gothBuf, gr: grBuf, nGr,
+      sites: siteBuf, snail: snailBuf, st: stBuf, stT: stTBuf, stU: stUBuf, ell: ellBuf, ellT: ellTBuf, pat: patBuf, patA: patABuf, patB: patBBuf, patC: patCBuf, patW: patWBuf, patV: patVBuf, patU: patUBuf, ob: obBuf, obT: obTBuf, nSt, nOb, curve: curveBuf, curveBox, goth: gothBuf, gr: grBuf, nGr,
       bx: bead.x, by: bead.y, br, beadK: beadO, roll: orb.roll, sink: smooth(bead.sink),
       txtRect: TXT.rect, txtUV: TXT.uv, txtTrk: TXT.trk, twigs: M.twigs,
     }, dt);
   }
   if (spray && drawNow) spray.draw(dt, dScroll);
-  { const y = M.fig[3].y - S.sy; C.watch = y > -M.fig[3].r && y < vh + M.fig[3].r; }      // while the curve is in view, the controller gets a nudge now and then
+  { const y = M.fig[3].y - S.sy; C.watch = y > -M.fig[3].r && y < vh + M.fig[3].r; }      // (is the curve in view?)
 
   requestAnimationFrame(frame);
 }
@@ -2500,8 +2639,8 @@ addEventListener('scroll', () => { pmx = null; S.lastAct = performance.now(); },
       greeted = true;
       say('m', T('Das ist Bernd, die Bernsteinkugel. Er ist hier der KI-Praktikant: ein kleines neuronales Netz, das das Rollen noch lernt.', 'This is Bernd, the amber marble. He is the AI intern here: a small neural network that is still learning to roll.'));
       say('m', T('Wenn er Mist baut, bitte ich um Nachsicht. Sie können ihn bitten, etwas in den Sand zu malen. Vielleicht kann er es ja schon.', 'If he messes up, please bear with him. You can ask him to draw something in the sand. Maybe he can do it already.'));
-      say('b', T(`Hallo. Ich lenke wie eine Fruchtfliege und lerne auf diesem Gerät aus jedem Anstoßen${FLY.lessons ? ` (bisher ${FLY.lessons}-mal)` : ''}. Malen kann ich bisher: Herz, Stern, Blume, Sonne, Spirale, Welle, Kreis, Haus, Fisch, Boot. Schreiben auch, in Großbuchstaben: „schreib …“. Viele Wörter verstehe ich noch nicht.`,
-        `Hello. I steer like a fruit fly and learn on this device from every bump${FLY.lessons ? ` (${FLY.lessons} so far)` : ''}. So far I can draw: heart, star, flower, sun, spiral, wave, circle, house, fish, boat. I can write, too, in capitals: “write …”. Many words I do not understand yet.`));
+      say('b', T(`${FLY.visits > 1 ? `Moin, da sind Sie ja wieder. Besuch Nummer ${FLY.visits}, wenn ich richtig mitgezählt habe` : 'Moin'}. Ich lenke wie eine Fruchtfliege und lerne auf diesem Gerät aus jedem Anstoßen${FLY.lessons ? ` (bisher ${FLY.lessons}-mal)` : ''}. Um meine Kreise ziehe ich Muster, jedes Mal ein anderes. Malen kann ich bisher: Herz, Stern, Blume, Sonne, Spirale, Welle, Kreis, Haus, Fisch, Boot. Schreiben auch, in Großbuchstaben: „schreib …“. Viele Wörter verstehe ich noch nicht.`,
+        `${FLY.visits > 1 ? `Hello again. Visit number ${FLY.visits}, if I have counted right` : 'Hello'}. I steer like a fruit fly and learn on this device from every bump${FLY.lessons ? ` (${FLY.lessons} so far)` : ''}. Round my circles I draw ornaments, a different one each time. So far I can draw: heart, star, flower, sun, spiral, wave, circle, house, fish, boat. I can write, too, in capitals: “write …”. Many words I do not understand yet.`));
     }
     input.focus({ preventScroll: true });
   });

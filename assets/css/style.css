@@ -129,7 +129,7 @@ body.is-grabbing,body.is-grabbing *{cursor:grabbing!important;user-select:none;-
 body.is-digging,body.is-digging *{user-select:none;-webkit-user-select:none}
 
 /* ───────── Hero ───────── */
-.hero{position:relative;overflow-x:clip;min-height:100svh;display:flex;flex-direction:column;justify-content:flex-end;padding:120px var(--pad) clamp(30px,4.6vh,54px);gap:clamp(34px,6vh,70px)}
+.hero{position:relative;overflow-x:clip;min-height:100svh;display:flex;flex-direction:column;justify-content:flex-end;padding:120px var(--pad) clamp(66px,8.6vh,96px);gap:clamp(34px,6vh,70px)}
 .hero__loop{position:absolute;right:var(--pad);top:clamp(88px,13vh,150px);width:min(36vw,52vh);aspect-ratio:1}
 .hero__title{font-weight:300;font-size:clamp(3.3rem,11.4vw,12.6rem);line-height:.9;letter-spacing:-.04em;margin-left:-.04em}
 .hero__title em{letter-spacing:-.03em;font-size:1.05em}
@@ -254,7 +254,7 @@ html:not(.has-sand) .kreis{display:none}   /* the amber lies in the sand; withou
 .ringbtn:hover::before,.ringbtn:focus-visible::before{transform:scale(1)}
 .ringbtn:hover span,.ringbtn:focus-visible span{color:var(--paper)}
 .kontakt__links{display:flex;flex-wrap:wrap;gap:clamp(18px,3vw,48px);width:fit-content;margin-top:clamp(40px,8vh,90px);padding:16px 26px 17px 24px;text-transform:none;letter-spacing:.02em;font-size:clamp(12px,.9vw,14px)}
-.foot{margin:clamp(50px,9vh,100px) var(--pad) clamp(26px,4vh,44px)}
+.foot{margin:clamp(50px,9vh,100px) var(--pad) clamp(84px,10vh,108px)}
 .foot__slab{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding:15px 24px 16px}
 
 /* ───────── Bernd ─────────
@@ -290,6 +290,14 @@ html:not(.has-sand) .bernd,html.is-still .bernd{display:none}
 .bernd__form svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 
 /* ───────── Responsive ───────── */
+/* One outer line for everything that stands in the sand: the brick round a plate is drawn outside its box, 13px wide
+   (8px round the low section tags). Where a box would sit on the page margin, it steps in by that much. */
+.sec-head{padding-left:8px}
+.svc__intro,.kontakt__row p,.kontakt__links{margin-left:13px}
+.haltung__text,.svc__list{margin-right:13px}
+.step__text{max-width:none;margin-right:13px}
+.foot__slab{margin:0 13px}
+
 @media (max-width:900px){
   :root{--label:3.2rem}
   .nav{grid-template-columns:1fr auto}
@@ -319,6 +327,9 @@ html:not(.has-sand) .bernd,html.is-still .bernd{display:none}
   .works__head{grid-template-columns:1fr}
   p,dd{hyphens:auto}
   .ringbtn{justify-self:start;margin-top:2.2rem}
+  .step__text,.haltung__text,.svc__list,.svc__intro,.kontakt__row p,.kontakt__links,.person__head,.person__text,.about__lead,.about__text{margin-left:13px;margin-right:13px}
+  .person__grid,.about__grid,.hero__foot{padding-left:0;padding-right:0}
+  .hero__lead,.hero__facts{margin:0 13px}
 }
 
 @media (prefers-reduced-motion:reduce){
